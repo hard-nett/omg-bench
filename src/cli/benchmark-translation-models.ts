@@ -95,7 +95,7 @@ Options:
   --device <name>        Transformers.js device (default: cpu; webgpu in a browser)
   --orders <n>           Ask each choice under N option orders (default: 2)
   --calibrate            Use OMG's content-free baseline calibration
-  --lock <model-id>      Update scripts/translation-models.json locked model
+  --lock <model-id>      Update config/translation-models.json locked model
   --dry-run              Print sample/model counts without loading a model
   --help                 Show this help
 

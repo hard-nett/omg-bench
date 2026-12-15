@@ -1,6 +1,11 @@
 #!/usr/bin/env tsx
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  getTranslationTarget,
+  readTargetCatalog,
+} from "../engine/targets";
 import {
   DETECTOR_NAMES,
   buildLanguageProfile,
@@ -87,10 +92,25 @@ const parseArgs = (argv: string[]): AuditOptions => {
     const index = argv.indexOf(flag);
     return index > -1 ? argv[index + 1] : undefined;
   };
-  const locales = valueAfter("--locale")
+  const root = resolve(valueAfter("--root") ?? ".");
+  const targetName = valueAfter("--target");
+  const target = targetName
+    ? getTranslationTarget(
+        readTargetCatalog(
+          resolve(
+            valueAfter("--targets-config") ??
+              fileURLToPath(new URL("../../config/targets.json", import.meta.url)),
+          ),
+        ),
+        targetName,
+      )
+    : undefined;
+
+  const explicitLocales = valueAfter("--locale")
     ?.split(",")
     .map((locale) => locale.trim())
     .filter(Boolean);
+  const locales = explicitLocales?.length ? explicitLocales : target?.locales;
 
   const detector = (valueAfter("--detector") ?? "hybrid") as DetectorName;
   if (!DETECTOR_NAMES.includes(detector)) {
@@ -99,19 +119,27 @@ const parseArgs = (argv: string[]): AuditOptions => {
     );
   }
 
-  const scope = (valueAfter("--scope") ?? "wallet-filter-info") as Scope;
+  const scope = (valueAfter("--scope") ??
+    target?.scope ??
+    "wallet-filter-info") as Scope;
   if (scope !== "wallet-filter-info" && scope !== "all") {
     throw new Error(
       `unknown scope ${JSON.stringify(scope)}; use wallet-filter-info or all`,
     );
   }
 
+  const dictionaries = valueAfter("--dictionaries")
+    ? resolve(valueAfter("--dictionaries")!)
+    : target
+      ? resolve(root, target.localesDir)
+      : resolve("dictionaries");
+
   return {
     json: args.has("--json"),
     markdown: args.has("--markdown"),
     bench: args.has("--bench"),
     strict: args.has("--strict"),
-    dictionaries: resolve(valueAfter("--dictionaries") ?? "dictionaries"),
+    dictionaries,
     output: valueAfter("--output"),
     exportSamples: valueAfter("--export-samples"),
     samplesPerLocale: parsePositiveInt(
@@ -119,7 +147,7 @@ const parseArgs = (argv: string[]): AuditOptions => {
       "--samples-per-locale",
       5,
     ),
-    locales: locales?.length ? locales : undefined,
+    locales: locales?.length ? [...locales] : undefined,
     scope,
     detector,
     threshold: parseThreshold(valueAfter("--threshold"), "--threshold", 0.8),
@@ -134,14 +162,17 @@ const parseArgs = (argv: string[]): AuditOptions => {
 const printUsage = () => {
   console.log(`Usage: yarn audit:translations [options]
 
-Audit wallet filter definitions for likely untranslated English fallbacks.
+Audit translation definitions for likely untranslated English fallbacks.
 
 Options:
-  --dictionaries <dir>   Dictionary directory (default: ./dictionaries)
+  --target <name>        Use a target from config/targets.json
+  --root <dir>           Checkout root for target paths (default: .)
+  --targets-config <path> Target catalog (default: config/targets.json)
+  --dictionaries <dir>   Locale directory (<locale>.json or <locale>/translation.json; default: ./dictionaries)
   --json                 Print machine-readable findings
   --markdown             Print a Markdown report
   --output <path>        Write the Markdown report to a file
-  --locale <codes>       Comma-separated locale codes from dictionaries/*.json
+  --locale <codes>       Comma-separated locale codes to include
   --scope <scope>        wallet-filter-info (default) or all dictionary strings
   --detector <name>      exact, script, stopword, trigram, or hybrid (default)
   --threshold <0..1>     English-fallback threshold (default 0.8)
@@ -155,15 +186,40 @@ Options:
 };
 
 const readDictionaries = (dictionariesDir: string) => {
-  const files = readdirSync(dictionariesDir)
-    .filter((file) => file.endsWith(".json"))
-    .sort();
-  return new Map(
-    files.map((file) => {
-      const locale = file.replace(/\.json$/, "");
-      return [locale, JSON.parse(readFileSync(join(dictionariesDir, file), "utf8"))];
-    }),
-  );
+  const dictionaries = new Map<string, unknown>();
+  for (const entry of readdirSync(dictionariesDir, { withFileTypes: true }).sort(
+    (left, right) => left.name.localeCompare(right.name),
+  )) {
+    if (entry.isFile() && entry.name.endsWith(".json")) {
+      const locale = entry.name.replace(/\.json$/, "");
+      dictionaries.set(
+        locale,
+        JSON.parse(readFileSync(join(dictionariesDir, entry.name), "utf8")),
+      );
+      continue;
+    }
+    if (!entry.isDirectory()) continue;
+    const translationFile = join(
+      dictionariesDir,
+      entry.name,
+      "translation.json",
+    );
+    try {
+      dictionaries.set(
+        entry.name,
+        JSON.parse(readFileSync(translationFile, "utf8")),
+      );
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+      throw error;
+    }
+  }
+  if (dictionaries.size === 0) {
+    throw new Error(
+      `no locale dictionaries found in ${dictionariesDir} (expected <locale>.json or <locale>/translation.json)`,
+    );
+  }
+  return dictionaries;
 };
 
 const collectStrings = (
@@ -254,7 +310,11 @@ const buildLocaleProfile = (
 const loadAuditData = (options: AuditOptions) => {
   const dictionaries = readDictionaries(options.dictionaries);
   const english = dictionaries.get("en");
-  if (!english) throw new Error("dictionaries/en.json is required");
+  if (!english) {
+    throw new Error(
+      `English dictionary (en) is required in ${options.dictionaries}`,
+    );
+  }
 
   const englishEntries = collectEntries("en", english, options.scope);
   const englishByPath = new Map(
@@ -749,7 +809,19 @@ const main = () => {
   }
 
   if (options.json) {
-    console.log(JSON.stringify({ summary, findings }, null, 2));
+    console.log(
+      JSON.stringify(
+        {
+          summary: {
+            ...summary,
+            byLocale: Object.fromEntries(summary.byLocale),
+          },
+          findings,
+        },
+        null,
+        2,
+      ),
+    );
   } else if (options.markdown) {
     console.log(markdown);
   } else {

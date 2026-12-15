@@ -54,6 +54,20 @@ test("derives stopwords from the corpus instead of hardcoded locale tables", () 
   assert.ok(latinProfile.stopwords.has("de"));
 });
 
+test("keeps domain nouns out of corpus-derived stopwords", () => {
+  const texts = [
+    "The token proposal is open for voting.",
+    "The token holders can vote for this proposal.",
+    "Token voting is open and the proposal is live.",
+    "Vote on the token proposal with the wallet.",
+  ];
+  const profile = buildLanguageProfile("en", texts);
+  assert.ok(profile.stopwords.has("the"));
+  assert.ok(profile.stopwords.has("for"));
+  assert.equal(profile.stopwords.has("token"), false);
+  assert.equal(profile.stopwords.has("proposal"), false);
+});
+
 test("counts scripts and ignores punctuation", () => {
   const counts = countScripts(`Zcash — ${nonLatinText} 123`);
   assert.ok(counts.totalLetters > 0);

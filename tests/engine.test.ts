@@ -12,6 +12,10 @@ import {
   lockModel,
   readModelCatalog,
 } from "../src/engine/models";
+import {
+  getTranslationTarget,
+  readTargetCatalog,
+} from "../src/engine/targets";
 
 test("computes binary confusion metrics including invalid predictions", () => {
   const metrics = computeConfusionMetrics([
@@ -47,6 +51,22 @@ test("computes pairwise agreement over shared record ids", () => {
   assert.equal(matrix.left.right, 0.5);
   assert.equal(matrix.right.left, 0.5);
   assert.equal(matrix.left.left, 1);
+});
+
+test("resolves translation targets from config/targets.json", () => {
+  const catalogPath = new URL("../config/targets.json", import.meta.url).pathname;
+  const catalog = readTargetCatalog(catalogPath);
+  const zechub = getTranslationTarget(catalog, "zechub-wiki");
+  assert.equal(zechub.localesDir, "dictionaries");
+  assert.equal(zechub.scope, "wallet-filter-info");
+  const dao = getTranslationTarget(catalog, "dao-dao-ui");
+  assert.equal(dao.localesDir, "packages/i18n/locales");
+  assert.equal(dao.scope, "all");
+  assert.ok(dao.locales?.includes("es"));
+  assert.throws(
+    () => getTranslationTarget(catalog, "missing-target"),
+    /unknown target/,
+  );
 });
 
 test("resolves and locks catalog models", () => {

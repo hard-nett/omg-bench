@@ -216,10 +216,12 @@ export function deriveStopwords(texts: string[]): Set<string> {
   }
 
   if (documents < 2) return new Set();
-  const minDocuments = Math.max(2, Math.ceil(documents * 0.1));
+  const minDocuments = Math.max(2, Math.ceil(documents * 0.03));
   return new Set(
     [...documentFrequency.entries()]
-      .filter(([word, count]) => count >= minDocuments && word.length <= 24)
+      // Function words are short in every script; excluding longer words keeps
+      // corpus-specific domain nouns (e.g. "token", "proposal") out of the list.
+      .filter(([word, count]) => count >= minDocuments && word.length <= 4)
       .sort(
         (left, right) =>
           right[1] - left[1] ||

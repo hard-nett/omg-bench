@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -29,3 +30,73 @@ jobs:
 
       - name: Test
         run: yarn test
+
+  targets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: yarn
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Check out ZecHub wiki dictionaries
+        uses: actions/checkout@v7
+        with:
+          repository: ZecHub/zechub-wiki
+          ref: main
+          path: targets/zechub-wiki
+          persist-credentials: false
+
+      - name: Check out DAO DAO UI fork
+        uses: actions/checkout@v7
+        with:
+          repository: hard-nett/dao-dao-ui
+          ref: feat/i18n-drift-audit
+          path: targets/dao-dao-ui
+          persist-credentials: false
+
+      - name: Audit ZecHub dictionaries
+        run: >-
+          yarn audit:translations
+          --dictionaries targets/zechub-wiki/dictionaries
+          --markdown
+          --output artifacts/zechub-translation-audit.md
+
+      - name: Audit DAO DAO UI locales
+        run: >-
+          yarn audit:translations
+          --target dao-dao-ui
+          --root targets/dao-dao-ui
+          --markdown
+          --output artifacts/dao-dao-translation-audit.md
+
+      - name: Check DAO DAO UI locale drift
+        run: >-
+          node targets/dao-dao-ui/packages/i18n/scripts/checkLocaleDrift.js
+          --markdown
+          --output artifacts/dao-dao-locale-drift.md
+
+      - name: Export DAO DAO UI benchmark samples
+        run: >-
+          yarn audit:translations
+          --target dao-dao-ui
+          --root targets/dao-dao-ui
+          --export-samples artifacts/dao-dao-translation-samples.json
+
+      - name: Resolve model benchmark samples
+        run: >-
+          yarn benchmark:translation-models
+          --samples artifacts/dao-dao-translation-samples.json
+          --dry-run
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: translation-reports
+          path: artifacts/

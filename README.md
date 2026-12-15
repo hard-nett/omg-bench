@@ -28,7 +28,7 @@ yarn audit:translations \
   --output /tmp/translation-audit.md
 ```
 
-Useful flags: `--json`, `--locale de,ja,yo`, `--scope wallet-filter-info|all`, `--detector exact|script|stopword|trigram|hybrid`, `--threshold`, `--review-threshold`, `--bench`, `--strict`, `--help`.
+Useful flags: `--dictionaries <dir>`, `--json`, `--locale de,ja,yo`, `--scope wallet-filter-info|all`, `--detector exact|script|stopword|trigram|hybrid`, `--threshold`, `--review-threshold`, `--bench`, `--strict`, `--help`.
 
 Export labeled samples for the OMG model benchmark:
 
@@ -37,6 +37,39 @@ yarn audit:translations \
   --dictionaries ../zechub-wiki/dictionaries \
   --export-samples /tmp/translation-benchmark-samples.json
 ```
+
+### DAO DAO UI target
+
+`config/targets.json` describes translation targets. It supports both flat
+`<dir>/<locale>.json` dictionaries (ZecHub) and `<dir>/<locale>/translation.json`
+packages (DAO DAO UI). Target defaults fill in the locales directory, scope, and
+real locale list (`bad`/`dog` test locales are excluded).
+
+```bash
+yarn audit:translations \
+  --target dao-dao-ui \
+  --root ../dao-dao-ui \
+  --markdown \
+  --output /tmp/dao-dao-translation-audit.md
+
+yarn audit:translations \
+  --target dao-dao-ui \
+  --root ../dao-dao-ui \
+  --export-samples /tmp/dao-dao-translation-samples.json
+```
+
+DAO DAO UI's fork branch also carries the static key-drift checker
+(`packages/i18n/scripts/checkLocaleDrift.js` on `hard-nett/dao-dao-ui`), which
+reports missing, extra, and still-English keys compared with `en`:
+
+```bash
+node ../dao-dao-ui/packages/i18n/scripts/checkLocaleDrift.js --markdown --output /tmp/dao-dao-locale-drift.md
+```
+
+CI exercises both targets: it clones ZecHub's dictionaries and the DAO DAO UI
+fork branch, runs both audits, runs the static drift checker, and resolves the
+DAO DAO UI benchmark samples with `--dry-run`. Reports are uploaded as workflow
+artifacts.
 
 ### Translation decision-model benchmark (OMG + Transformers.js)
 

@@ -1,0 +1,18 @@
+{
+  "zechub-wiki": {
+    "repo": "ZecHub/zechub-wiki",
+    "ref": "main",
+    "localesDir": "dictionaries",
+    "scope": "wallet-filter-info",
+    "notes": "ZecHub wallet filter definitions stored as dictionaries/<locale>.json."
+  },
+  "dao-dao-ui": {
+    "repo": "hard-nett/dao-dao-ui",
+    "ref": "feat/i18n-drift-audit",
+    "localesDir": "packages/i18n/locales",
+    "scope": "all",
+    "locales": ["es", "fr", "it", "ko", "pl", "uk", "zh", "zh-tw"],
+    "driftScript": "packages/i18n/scripts/checkLocaleDrift.js",
+    "notes": "DAO DAO UI translation packages; bad/dog are test locales and excluded."
+  }
+}
