@@ -30,6 +30,16 @@ yarn audit:translations \
 
 Useful flags: `--dictionaries <dir>`, `--json`, `--locale de,ja,yo`, `--scope wallet-filter-info|all`, `--detector exact|script|stopword|trigram|hybrid`, `--threshold`, `--review-threshold`, `--bench`, `--strict`, `--help`.
 
+To generate per-locale checklists with the full English definition, current locale definition, verdict, probability, and reasons for every flagged entry:
+
+```bash
+yarn audit:translations \
+  --dictionaries ../zechub-wiki/dictionaries \
+  --reports-dir reports/zechub-wiki
+```
+
+Generated reports and CI artifacts live in `reports/` and `artifacts/`, which are gitignored so output does not bloat the repo.
+
 Export labeled samples for the OMG model benchmark:
 
 ```bash
@@ -50,7 +60,8 @@ yarn audit:translations \
   --target dao-dao-ui \
   --root ../dao-dao-ui \
   --markdown \
-  --output /tmp/dao-dao-translation-audit.md
+  --output /tmp/dao-dao-translation-audit.md \
+  --reports-dir reports/dao-dao-ui
 
 yarn audit:translations \
   --target dao-dao-ui \
@@ -63,13 +74,19 @@ DAO DAO UI's fork branch also carries the static key-drift checker
 reports missing, extra, and still-English keys compared with `en`:
 
 ```bash
-node ../dao-dao-ui/packages/i18n/scripts/checkLocaleDrift.js --markdown --output /tmp/dao-dao-locale-drift.md
+node ../dao-dao-ui/packages/i18n/scripts/checkLocaleDrift.js \
+  --markdown \
+  --output /tmp/dao-dao-locale-drift.md \
+  --reports-dir reports/dao-dao-ui-drift
 ```
+
+`--reports-dir` writes `index.md` plus one Markdown file per locale with every
+flagged translation key and its full English/current definitions.
 
 CI exercises both targets: it clones ZecHub's dictionaries and the DAO DAO UI
 fork branch, runs both audits, runs the static drift checker, and resolves the
-DAO DAO UI benchmark samples with `--dry-run`. Reports are uploaded as workflow
-artifacts.
+DAO DAO UI benchmark samples with `--dry-run`. Aggregate reports and per-locale
+definition checklists are uploaded as workflow artifacts.
 
 ### Translation decision-model benchmark (OMG + Transformers.js)
 

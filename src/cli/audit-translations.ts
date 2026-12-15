@@ -38,6 +38,7 @@ interface AuditOptions {
   strict: boolean;
   dictionaries: string;
   output?: string;
+  reportsDir?: string;
   exportSamples?: string;
   samplesPerLocale: number;
   locales?: string[];
@@ -141,6 +142,7 @@ const parseArgs = (argv: string[]): AuditOptions => {
     strict: args.has("--strict"),
     dictionaries,
     output: valueAfter("--output"),
+    reportsDir: valueAfter("--reports-dir"),
     exportSamples: valueAfter("--export-samples"),
     samplesPerLocale: parsePositiveInt(
       valueAfter("--samples-per-locale"),
@@ -172,6 +174,7 @@ Options:
   --json                 Print machine-readable findings
   --markdown             Print a Markdown report
   --output <path>        Write the Markdown report to a file
+  --reports-dir <dir>    Write per-locale Markdown reports with full definitions
   --locale <codes>       Comma-separated locale codes to include
   --scope <scope>        wallet-filter-info (default) or all dictionary strings
   --detector <name>      exact, script, stopword, trigram, or hybrid (default)
@@ -463,6 +466,126 @@ const summarize = (findings: TranslationFinding[]) => {
 
 const formatPercent = (value: number) => `${(value * 100).toFixed(0)}%`;
 
+const fencedBlock = (text: string) => {
+  let longestBackticks = 0;
+  for (const match of text.matchAll(/`+/g)) {
+    longestBackticks = Math.max(longestBackticks, match[0].length);
+  }
+  const fence = "`".repeat(Math.max(3, longestBackticks + 1));
+  return `${fence}text\n${text}\n${fence}`;
+};
+
+const reportFileName = (locale: string) =>
+  `${locale.replace(/[^a-zA-Z0-9._-]/g, "_")}.md`;
+
+const renderLocaleReport = (
+  options: AuditOptions,
+  locale: string,
+  findings: TranslationFinding[],
+) => {
+  const localeFindings = findings.filter((finding) => finding.locale === locale);
+  const counts = {
+    untranslated: 0,
+    review: 0,
+    translated: 0,
+  };
+  for (const finding of localeFindings) counts[finding.verdict] += 1;
+  const flagged = localeFindings
+    .filter((finding) => finding.verdict !== "translated")
+    .sort(
+      (left, right) =>
+        (left.category ?? "").localeCompare(right.category ?? "") ||
+        left.path.localeCompare(right.path),
+    );
+
+  const lines = [
+    `# Translation definitions needing attention: \`${locale}\``,
+    "",
+    `Scope: \`${options.scope}\` · Detector: \`${options.detector}\` · Threshold: \`${options.threshold}\``,
+    "",
+    `- Total definitions: **${localeFindings.length}**`,
+    `- English fallback candidates: **${counts.untranslated}**`,
+    `- Review: **${counts.review}**`,
+    `- Unflagged: **${counts.translated}**`,
+    "",
+    "> Heuristic candidates, not per-locale translation coverage. Treat Latin-script locale verdicts as lower-confidence review hints.",
+    "",
+  ];
+
+  if (flagged.length === 0) {
+    lines.push("No flagged definitions.", "");
+    return lines.join("\n");
+  }
+
+  const byCategory = new Map<string, TranslationFinding[]>();
+  for (const finding of flagged) {
+    const category = finding.category ?? "Uncategorized";
+    const entries = byCategory.get(category) ?? [];
+    entries.push(finding);
+    byCategory.set(category, entries);
+  }
+
+  for (const [category, entries] of [...byCategory.entries()].sort(
+    ([left], [right]) => left.localeCompare(right),
+  )) {
+    lines.push(`## ${category} (${entries.length})`, "");
+    for (const finding of entries) {
+      const title =
+        finding.label ?? finding.path.split(".").at(-1) ?? finding.path;
+      lines.push(`### ${title}`, "");
+      lines.push(`- Path: \`${finding.path}\``);
+      lines.push(
+        `- Verdict: \`${finding.verdict}\` (${formatPercent(finding.probability)})`,
+      );
+      lines.push(`- Reasons: ${finding.reasons.join("; ") || "—"}`);
+      lines.push("");
+      lines.push("**English definition**", "");
+      lines.push(
+        fencedBlock(finding.englishText ?? "(missing English definition)"),
+        "",
+      );
+      lines.push(`**Current \`${locale}\` definition**`, "");
+      lines.push(fencedBlock(finding.text), "");
+    }
+  }
+
+  return lines.join("\n");
+};
+
+const writeLocaleReports = (
+  options: AuditOptions,
+  findings: TranslationFinding[],
+  summary: ReturnType<typeof summarize>,
+) => {
+  const reportsDir = resolve(process.cwd(), options.reportsDir!);
+  mkdirSync(reportsDir, { recursive: true });
+  const locales = [...summary.byLocale.keys()].sort();
+  const lines = [
+    "# Translation audit reports",
+    "",
+    `Dictionaries: \`${options.dictionaries}\``,
+    "",
+    `Scope: \`${options.scope}\` · Detector: \`${options.detector}\` · Threshold: \`${options.threshold}\``,
+    "",
+    "| Locale | Total | English fallback candidates | Review | Unflagged | Report |",
+    "| --- | ---: | ---: | ---: | ---: | --- |",
+  ];
+  for (const locale of locales) {
+    const counts = summary.byLocale.get(locale)!;
+    const fileName = reportFileName(locale);
+    writeFileSync(
+      join(reportsDir, fileName),
+      renderLocaleReport(options, locale, findings),
+    );
+    lines.push(
+      `| ${locale} | ${counts.total} | ${counts.untranslated} | ${counts.review} | ${counts.translated} | [${fileName}](./${fileName}) |`,
+    );
+  }
+  lines.push("");
+  writeFileSync(join(reportsDir, "index.md"), lines.join("\n"));
+  console.error(`Wrote ${locales.length} locale reports to ${reportsDir}`);
+};
+
 const latinLocalesFrom = (locales: Iterable<string>) =>
   Array.from(locales)
     .filter((locale) => expectedScriptsForLocale(locale).includes("Latin"))
@@ -533,7 +656,7 @@ const renderMarkdown = (
   const latinLocales = latinLocalesFrom(summary.byLocale.keys());
   const latinLocaleList = latinLocales.map((locale) => `\`${locale}\``).join(", ");
   const lines = [
-    "# Wallet filter translation audit",
+    "# Translation language audit",
     "",
     `Scope: \`${options.scope}\` · Detector: \`${options.detector}\` · Threshold: \`${options.threshold}\``,
     "",
@@ -794,6 +917,7 @@ const main = () => {
 
   const findings = buildFindings(options, data);
   const summary = summarize(findings);
+  if (options.reportsDir) writeLocaleReports(options, findings, summary);
 
   if (options.bench) {
     runBenchmark(data, buildSamples(data), options.threshold);

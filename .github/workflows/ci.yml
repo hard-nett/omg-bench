@@ -73,6 +73,7 @@ jobs:
           --dictionaries targets/zechub-wiki/dictionaries
           --markdown
           --output artifacts/zechub-translation-audit.md
+          --reports-dir artifacts/zechub-wiki-reports
 
       - name: Audit DAO DAO UI locales
         run: >-
@@ -81,12 +82,14 @@ jobs:
           --root targets/dao-dao-ui
           --markdown
           --output artifacts/dao-dao-translation-audit.md
+          --reports-dir artifacts/dao-dao-ui-reports
 
       - name: Check DAO DAO UI locale drift
         run: >-
           node targets/dao-dao-ui/packages/i18n/scripts/checkLocaleDrift.js
           --markdown
           --output artifacts/dao-dao-locale-drift.md
+          --reports-dir artifacts/dao-dao-ui-drift-reports
 
       - name: Export DAO DAO UI benchmark samples
         run: >-

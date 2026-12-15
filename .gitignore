@@ -3,3 +3,7 @@ node_modules/
 *.tsbuildinfo
 .env
 .env.local
+
+# generated audit/drift/benchmark output
+reports/
+artifacts/
