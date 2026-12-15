@@ -24,6 +24,9 @@ jobs:
 
       - name: Install dependencies
         run: yarn install --frozen-lockfile
+        env:
+          # CI does not run model inference; skip optional native runtime downloads.
+          ONNXRUNTIME_NODE_INSTALL: skip
 
       - name: Typecheck
         run: yarn typecheck
@@ -45,6 +48,8 @@ jobs:
 
       - name: Install dependencies
         run: yarn install --frozen-lockfile
+        env:
+          ONNXRUNTIME_NODE_INSTALL: skip
 
       - name: Check out ZecHub wiki dictionaries
         uses: actions/checkout@v7
